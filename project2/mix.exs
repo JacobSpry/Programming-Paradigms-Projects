@@ -1,28 +1,32 @@
-defmodule Project2.MixProject do
+# DO NOT MODIFY THIS FILE.
+
+defmodule EnrollmentProcessor.MixProject do
   use Mix.Project
 
   def project do
     [
-      app: :project2,
+      app: :enrollment_processor,
       version: "0.1.0",
-      elixir: "~> 1.20",
+      elixir: "~> 1.14",
       start_permanent: Mix.env() == :prod,
       deps: deps()
     ]
   end
 
-  # Run "mix help compile.app" to learn about applications.
   def application do
-    [
-      extra_applications: [:logger]
-    ]
+    base = [extra_applications: [:logger]]
+
+    # Tests start their own named processes, so the application is not started
+    # automatically in the test environment. Outside tests start as usual.
+    if Mix.env() == :test do
+      base
+    else
+      Keyword.put(base, :mod, {EnrollmentProcessor.Application, []})
+    end
   end
 
-  # Run "mix help deps" to learn about dependencies.
+  # No external dependencies. Students do not need network access to build.
   defp deps do
-    [
-      # {:dep_from_hexpm, "~> 0.3.0"},
-      # {:dep_from_git, git: "https://github.com/elixir-lang/my_dep.git", tag: "0.1.0"}
-    ]
+    []
   end
 end

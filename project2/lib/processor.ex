@@ -149,7 +149,72 @@ defmodule EnrollmentProcessor.Processor do
   # TODO 1: Return a list of at least 5 sample tasks as %EnrollmentTask{} structs.
   # Give each task a unique id (e.g., "T1").
   def sample_tasks do
-    raise "TODO: implement sample_tasks/0"
+    [
+      %EnrollmentTask{
+        id: "T1",
+        action: :register,
+        student_id: "S1",
+        course_id: "EECS101"
+      },
+
+      #EECS303 starts full, so this registration fails
+      %EnrollmentTask{
+        id: "T2",
+        action: :register,
+        student_id: "S2",
+        course_id: "EECS303"
+      },
+
+      %EnrollmentTask{
+        id: "T3",
+        action: :drop,
+        student_id: "S3",
+        course_id: "EECS102"
+      },
+
+      #Passing prereq check
+      %EnrollmentTask{
+        id: "T4",
+        action: :prerequisite_check,
+        student_id: "S4",
+        course_id: "EECS201",
+        prereqs_taken: ["EECS101", "EECS102"]
+      },
+
+      #Failing prereq check
+      %EnrollmentTask{
+        id: "T5",
+        action: :prerequisite_check,
+        student_id: "S5",
+        course_id: "EECS301",
+        prereqs_taken: []
+      },
+
+      %EnrollmentTask{
+        id: "T6",
+        action: :enrollment_status,
+        student_id: "S6",
+        course_id: "EECS101"
+      },
+
+      #Passing can_enroll check
+      %EnrollmentTask{
+        id: "T7",
+        action: :can_enroll,
+        student_id: "S7",
+        course_id: "EECS102",
+        prereqs_taken: ["EECS101"]
+      },
+
+      #Failing can_enroll check (course is full)
+      %EnrollmentTask{
+        id: "T8",
+        action: :can_enroll,
+        student_id: "S8",
+        course_id: "EECS303",
+        prereqs_taken: ["EECS201"]
+      }
+    ]
   end
 
 
@@ -166,23 +231,66 @@ defmodule EnrollmentProcessor.Processor do
   def process_task(task, counts \\ @counts)
 
   def process_task(%EnrollmentTask{action: :register} = task, counts) do
-    raise "TODO: implement process_task/2 for :register (task: #{inspect(task)})"
+    %EnrollmentTask{student_id: student, course_id: course} = task
+
+    Agent.get_and_update(counts, fn state ->
+      current = Map.fetch!(state, course)
+
+      case Enrollment.register(current, course) do
+        {:ok, new_count} ->
+          {{:ok, "#{student} registered for #{course} (#{new_count}/#{Enrollment.max_seats(course)})"},
+           Map.put(state, course, new_count)}
+
+        {:error, :full} ->
+          {{:error, "#{student} could not register for #{course}: course is full"}, state}
+      end
+    end)
   end
 
   def process_task(%EnrollmentTask{action: :drop} = task, counts) do
-    raise "TODO: implement process_task/2 for :drop (task: #{inspect(task)})"
+    %EnrollmentTask{student_id: student, course_id: course} = task
+
+    Agent.get_and_update(counts, fn state ->
+      new_count = state |> Map.fetch!(course) |> Enrollment.drop()
+
+      {{:ok, "#{student} dropped #{course} (#{new_count}/#{Enrollment.max_seats(course)})"},
+       Map.put(state, course, new_count)}
+    end)
   end
 
   def process_task(%EnrollmentTask{action: :prerequisite_check} = task, _counts) do
-    raise "TODO: implement process_task/2 for :prerequisite_check (task: #{inspect(task)})"
+    %EnrollmentTask{student_id: student, course_id: course, prereqs_taken: taken} = task
+
+    case Enrollment.check_prerequisites(course, taken) do
+      :ok ->
+        {:ok, "#{student} meets all prerequisites for #{course}"}
+
+      {:error, missing} ->
+        {:error, "#{student} is missing prerequisites for #{course}: #{Enum.join(missing, ", ")}"}
+    end
   end
 
   def process_task(%EnrollmentTask{action: :enrollment_status} = task, counts) do
-    raise "TODO: implement process_task/2 for :enrollment_status (task: #{inspect(task)})"
+    course = task.course_id
+    enrolled = Agent.get(counts, &Map.fetch!(&1, course))
+    {:ok, "#{course}: #{enrolled}/#{Enrollment.max_seats(course)} seats filled"}
   end
 
   def process_task(%EnrollmentTask{action: :can_enroll} = task, counts) do
-    raise "TODO: implement process_task/2 for :can_enroll (task: #{inspect(task)})"
+    %EnrollmentTask{student_id: student, course_id: course, prereqs_taken: taken} = task
+    enrolled = Agent.get(counts, &Map.fetch!(&1, course))
+
+    case Enrollment.can_enroll(enrolled, course, taken) do
+      :ok ->
+        {:ok, "#{student} can enroll in #{course}"}
+
+      {:error, :full} ->
+        {:error, "#{student} cannot enroll in #{course}: course is full"}
+
+      {:error, {:missing_prereqs, missing}} ->
+        {:error,
+         "#{student} cannot enroll in #{course}: missing prerequisites #{Enum.join(missing, ", ")}"}
+    end
   end
 
 
@@ -195,12 +303,19 @@ defmodule EnrollmentProcessor.Processor do
   # processes the task with process_task/2, and sends {:result, result} back to reply_to.
   # The loop runs forever.
   defp work_queue_loop(queue) do
-    raise "TODO: implement work_queue_loop/1"
+    {task, reply_to} = GenServer.call(queue, :take, :infinity)
+    send(reply_to, {:result, process_task(task)})
+    work_queue_loop(queue)
   end
 
 
   defp broadcast_loop do
-    raise "TODO: implement broadcast_loop/0"
+    receive do
+      {:task, task, reply_to} ->
+        send(reply_to, {:result, process_task(task)})
+    end
+
+    broadcast_loop()
   end
 
 
@@ -210,10 +325,16 @@ defmodule EnrollmentProcessor.Processor do
   #                {:task, task, reply_to} to every registered pid.
   # Capture self() before dispatching, because the dispatch function may not run in this process.
   def submit(%{mode: :work_queue, queue: queue}, task) do
-    raise "TODO: implement submit/2 for work_queue"
+    GenServer.cast(queue, {:submit, task, self()})
   end
 
   def submit(%{mode: :broadcast, group: group}, task) do
-    raise "TODO: implement submit/2 for broadcast"
+    reply_to = self()
+
+    Registry.dispatch(@registry, group, fn entries ->
+      for {pid, _value} <- entries do
+        send(pid, {:task, task, reply_to})
+      end
+    end)
   end
 end

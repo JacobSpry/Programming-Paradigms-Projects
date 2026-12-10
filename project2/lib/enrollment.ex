@@ -16,18 +16,20 @@ defmodule EnrollmentProcessor.Enrollment do
   # TODO 1: Return the course ids as a sorted list of strings.
   # Hint: Map.keys/1, then Enum.sort/1. Pipes work well here.
   def courses do
-    raise "TODO: implement courses/0"
+    @courses
+    |> Map.keys()
+    |> Enum.sort()
   end
 
   # TODO 2: Return the seat capacity for a course.
   # Hint: @courses maps each course to a map. Map.fetch!/2 gets a value and raises if the key is missing.
   def max_seats(course) do
-    raise "TODO: implement max_seats/1 (course: #{course})"
+    @courses |> Map.fetch!(course) |> Map.fetch!(:max_seats)
   end
 
   # TODO 3: Return the list of prerequisite course ids for a course.
   def prerequisites(course) do
-    raise "TODO: implement prerequisites/1 (course: #{course})"
+    @courses |> Map.fetch!(course) |> Map.fetch!(:prereqs)
   end
 
   # TODO 4: Check prerequisites.
@@ -35,19 +37,31 @@ defmodule EnrollmentProcessor.Enrollment do
   # Otherwise return {:error, missing}, where missing lists the prerequisites not yet taken.
   # Hint: Enum.reject/2 with a function that tests membership with `in`.
   def check_prerequisites(course, prereqs_taken) do
-    raise "TODO: implement check_prerequisites/2 (course: #{course}, taken: #{inspect(prereqs_taken)})"
+    missing =
+      course
+      |> prerequisites()
+      |> Enum.reject(fn prereq -> prereq in prereqs_taken end)
+
+    case missing do
+      [] -> :ok
+      _ -> {:error, missing}
+    end
   end
 
   # TODO 5: Register one student.
   # Return {:ok, enrolled + 1} if a seat is free.
   # Return {:error, :full} if enrolled has reached the course capacity.
   def register(enrolled, course) do
-    raise "TODO: implement register/2 (enrolled: #{enrolled}, course: #{course})"
+    if enrolled >= max_seats(course) do
+      {:error, :full}
+    else
+      {:ok, enrolled + 1}
+    end
   end
 
   # TODO 6: Drop one student. The count never goes below zero.
   def drop(enrolled) do
-    raise "TODO: implement drop/1 (enrolled: #{enrolled})"
+    max(enrolled - 1, 0)
   end
 
   # TODO 7: CanEnroll action. Capacity is checked first, then prerequisites.
@@ -55,7 +69,14 @@ defmodule EnrollmentProcessor.Enrollment do
   # Return {:error, :full} if the course is at capacity.
   # Return {:error, {:missing_prereqs, missing}} otherwise.
   def can_enroll(enrolled, course, prereqs_taken) do
-    raise "TODO: implement can_enroll/3 (enrolled: #{enrolled}, course: #{course}, taken: #{inspect(prereqs_taken)})"
+    if enrolled >= max_seats(course) do
+      {:error, :full}
+    else
+      case check_prerequisites(course, prereqs_taken) do
+        :ok -> :ok
+        {:error, missing} -> {:error, {:missing_prereqs, missing}}
+      end
+    end
   end
 
 end

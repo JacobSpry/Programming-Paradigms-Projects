@@ -6,6 +6,6 @@ import Config
 #   PROCESSING_MODE=broadcast mix run -e 'EnrollmentProcessor.Main.run()'
 config :enrollment_processor,
   processing_mode:
-    System.get_env("PROCESSING_MODE", "work_queue")
+    System.get_env("PROCESSING_MODE", "broadcast")
     |> String.to_atom(),
   workers: 3
