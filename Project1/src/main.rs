@@ -210,47 +210,136 @@ fn create_sample_tasks() -> Vec<EnrollmentTask> {
 }
 
 // ================ PART 2: BROADCAST PATTERN =========================
+
+//Broadcast processor, every submitted task is delivered to every worker
+#[cfg(all(feature = "broadcast", not(feature = "work-queue")))]
 struct EnrollmentProcessor{
     tx: broadcast::Sender<EnrollmentTask>,
 }
 
+#[cfg(all(feature = "broadcast", not(feature = "work-queue")))]
 impl EnrollmentProcessor {
+    /// Creates the processor and spawns `num_workers` async workers.
     fn new(num_workers: usize) -> (Self, mpsc::UnboundedReceiver<TaskResult>) {
         let (tx, _rx) = broadcast::channel::<EnrollmentTask>(100);
         let (result_tx, result_rx) = mpsc::unbounded_channel::<TaskResult>();
-        
-        //Initialize enrollment counts for each course
-       let counts: HashMap<Course, u32> = [Course::EECS101, Course::EECS102, Course::EECS201, Course::EECS301, Course::EECS303]
-    .into_iter()
-    .map(|course| (course, 0))
-    .collect();
 
-    let enrollment_counts = Arc::new(Mutex::new(counts));
+        // Initialize enrollment counts for each course
+        let counts: HashMap<Course, u32> = [
+            Course::EECS101, Course::EECS102, Course::EECS201, Course::EECS301, Course::EECS303,
+        ]
+        .into_iter()
+        .map(|course| (course, 0))
+        .collect();
+        let enrollment_counts = Arc::new(Mutex::new(counts));
 
-       //Spawn workers
+        // Spawn workers
         for _ in 0..num_workers {
             let mut task_rx = tx.subscribe();
             let result_tx = result_tx.clone();
             let enrollment_counts = enrollment_counts.clone();
 
-            //TODO: Spawn an asynchronous task for each worker
-            
+            // Each worker loops, receiving every broadcast task
+            tokio::spawn(async move {
+                loop {
+                    match task_rx.recv().await {
+                        Ok(task) => {
+                            let outcome =
+                                process_enrollment_task(&task, enrollment_counts.clone()).await;
+                            let (success, result_message) = match outcome {
+                                Ok(msg) => (true, msg),
+                                Err(msg) => (false, msg),
+                            };
+                            // Stop if the results receiver has gone away
+                            if result_tx
+                                .send(TaskResult { task_id: task.id, success, result_message })
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                        // Worker fell behind; skip the missed tasks and continue
+                        Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                        // Sender dropped: no more tasks
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            });
         }
-    (EnrollmentProcessor {tx}, result_rx)
+        (EnrollmentProcessor { tx }, result_rx)
     }
 
+    /// Sends a task to all workers.
     fn submit_task(&self, task: EnrollmentTask) -> Result<(), String> {
-        self.tx.send(task)
-        .map(|_| ())
-        .map_err(|e| format!("Failed to submit task: {}", e))
+        self.tx
+            .send(task)
+            .map(|_| ())
+            .map_err(|e| format!("Failed to submit task: {}", e))
     }
 }
 
 // ================ PART 2: WORK-QUEUE PATTERN =========================
-    // TODO: Implement the same EnrollmentProcessor struct and methods using a work-queue pattern with crossbeam channels.
 
+//Work queue processor, each submitted task is taken by exactly one worker
+#[cfg(all(feature = "work-queue", not(feature = "broadcast")))]
+struct EnrollmentProcessor {
+    tx: Sender<EnrollmentTask>,
+}
 
+#[cfg(all(feature = "work-queue", not(feature = "broadcast")))]
+impl EnrollmentProcessor {
+    /// Creates the processor and spawns `num_workers` worker threads.
+    fn new(num_workers: usize) -> (Self, mpsc::UnboundedReceiver<TaskResult>) {
+        // Crossbeam receivers are cloneable and share one queue
+        let (tx, rx) = unbounded::<EnrollmentTask>();
+        let (result_tx, result_rx) = mpsc::unbounded_channel::<TaskResult>();
 
+        // Initialize enrollment counts for each course
+        let counts: HashMap<Course, u32> = [
+            Course::EECS101, Course::EECS102, Course::EECS201, Course::EECS301, Course::EECS303,
+        ]
+        .into_iter()
+        .map(|course| (course, 0))
+        .collect();
+        let enrollment_counts = Arc::new(Mutex::new(counts));
+
+        // crossbeam's recv() blocks, so workers are OS threads that drive the
+        // async processing function through the tokio runtime handle
+        let handle = tokio::runtime::Handle::current();
+        for _ in 0..num_workers {
+            let rx = rx.clone();
+            let result_tx = result_tx.clone();
+            let enrollment_counts = enrollment_counts.clone();
+            let handle = handle.clone();
+
+            std::thread::spawn(move || {
+                // recv() returns Err once every Sender is dropped and the queue is empty
+                while let Ok(task) = rx.recv() {
+                    let outcome =
+                        handle.block_on(process_enrollment_task(&task, enrollment_counts.clone()));
+                    let (success, result_message) = match outcome {
+                        Ok(msg) => (true, msg),
+                        Err(msg) => (false, msg),
+                    };
+                    if result_tx
+                        .send(TaskResult { task_id: task.id, success, result_message })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+        }
+        (EnrollmentProcessor { tx }, result_rx)
+    }
+
+    /// Puts a task on the shared queue.
+    fn submit_task(&self, task: EnrollmentTask) -> Result<(), String> {
+        self.tx
+            .send(task)
+            .map_err(|e| format!("Failed to submit task: {}", e))
+    }
+}
 
 //================ MAIN FUNCTION - DO NOT MODIFY=========================
 // The main function to run the program. 
