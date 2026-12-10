@@ -69,6 +69,9 @@ enum EnrollmentAction {
     CanEnroll,          //Capacity + prereqs without enrolling
 }
 
+//New helper function shared by PrerequisiteCheck and CanEnroll so the prereq
+//logic is written once
+//Returns the prereqs of the task's course that the student has NOT taken
 fn missing_prereqs(task: &EnrollmentTask) -> Vec<Course> {
     task.course_id
         .prerequisites()
@@ -77,6 +80,8 @@ fn missing_prereqs(task: &EnrollmentTask) -> Vec<Course> {
         .collect()
 }
 
+//Replaced the placeholder body ('OK("Processing Task")') with real logic for
+//all five actions (signature is unchanged)
 async fn process_enrollment_task(
     task: &EnrollmentTask,
     enrollment_counts: EnrollmentCounts,
