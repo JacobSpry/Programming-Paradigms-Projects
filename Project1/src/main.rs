@@ -1,5 +1,9 @@
-use tokio::sync::{broadcast, mpsc};
+//Broadcast pattern needs tokio's broadcast channel
+#[cfg(all(feature = "broadcast", not(feature = "work-queue")))]
+use tokio::sync::broadcast;
 #[allow(unused_imports)]
+//Both patterns report results over a tokio mpsc channel
+use tokio::sync::mpsc;
 use crossbeam_channel::{unbounded, Sender};
 use std::sync::{Arc, Mutex};
 use std::collections::HashMap;
@@ -46,27 +50,164 @@ impl Course {
 // =============== PART 1: DATA STRUCTURES & FUNCTIONS =========================
 
 #[derive(Clone, Debug)]
+//Data structure to represent an enrollment task
 struct EnrollmentTask {
-    // TODO: Define the fields for EnrollmentTask
+    id: String,                 //Unique task identifier
+    action: EnrollmentAction,   //Action to peroform
+    student_id: String,         //Student ID making the request
+    course_id: Course,          //Course the request pretains to
+    prereqs_taken: Vec<Course>, //Courses the student has completed
 }
 
 #[derive(Clone, Debug)]
+//Enum data structure to hold all enrollment action variants
 enum EnrollmentAction {
-    // TODO: Define the variants for EnrollmentAction
+    Register,           //Enroll the student (Checks capacity)
+    Drop,               //Removes the student from the course
+    PrerequisiteCheck,  //Verify prereqs only
+    EnrollmentStatus,   //Report enrollment vs capacity
+    CanEnroll,          //Capacity + prereqs without enrolling
 }
 
+fn missing_prereqs(task: &EnrollmentTask) -> Vec<Course> {
+    task.course_id
+        .prerequisites()
+        .into_iter()
+        .filter(|p| !task.prereqs_taken.contains(p))
+        .collect()
+}
 
 async fn process_enrollment_task(
-    task: &EnrollmentTask, 
-    enrollment_counts: EnrollmentCounts) -> Result<String, String> {
-    
-    Ok(("Processing task").to_string()) // TODO: Placeholder implementation, replace with actual logic
+    task: &EnrollmentTask,
+    enrollment_counts: EnrollmentCounts,
+) -> Result<String, String> {
+    let course = &task.course_id;
+    let max = course.max_seats();
+
+    match task.action {
+        EnrollmentAction::Register => {
+            //Check-and-increment under one lock so overbooking is impossible
+            let mut counts = enrollment_counts
+                .lock()
+                .map_err(|_| "Enrollment data unavailable (lock poisoned)".to_string())?;
+            let count = counts.entry(course.clone()).or_insert(0);
+            if *count >= max {
+                Err(format!("Cannot register {} in {:?}: course full ({}/{})",
+                    task.student_id, course, count, max))
+            } else {
+                *count += 1;
+                Ok(format!("Registered {} in {:?} ({}/{})",
+                    task.student_id, course, count, max))
+            }
+        }
+        EnrollmentAction::Drop => {
+            let mut counts = enrollment_counts
+                .lock()
+                .map_err(|_| "Enrollment data unavailable (lock poisoned)".to_string())?;
+            let count = counts.entry(course.clone()).or_insert(0);
+            //Only decrement when positive so the count never goes negative
+            if *count > 0 {
+                *count -= 1;
+            }
+            Ok(format!("Dropped {} from {:?} ({}/{})",
+                task.student_id, course, count, max))
+        }
+        EnrollmentAction::PrerequisiteCheck => {
+            let missing = missing_prereqs(task);
+            if missing.is_empty() {
+                Ok(format!("{} meets all prerequisites for {:?}", task.student_id, course))
+            } else {
+                Err(format!("{} is missing prerequisites for {:?}: {:?}",
+                    task.student_id, course, missing))
+            }
+        }
+        EnrollmentAction::EnrollmentStatus => {
+            let counts = enrollment_counts
+                .lock()
+                .map_err(|_| "Enrollment data unavailable (lock poisoned)".to_string())?;
+            let count = counts.get(course).copied().unwrap_or(0);
+            Ok(format!("{:?} enrollment: {}/{}", course, count, max))
+        }
+        EnrollmentAction::CanEnroll => {
+            //Read the count, then release the lock before checking prerequisites
+            let count = {
+                let counts = enrollment_counts
+                    .lock()
+                    .map_err(|_| "Enrollment data unavailable (lock poisoned)".to_string())?;
+                counts.get(course).copied().unwrap_or(0)
+            };
+            if count >= max {
+                return Err(format!("{} cannot enroll in {:?}: course full ({}/{})",
+                    task.student_id, course, count, max));
+            }
+            let missing = missing_prereqs(task);
+            if missing.is_empty() {
+                Ok(format!("{} can enroll in {:?}", task.student_id, course))
+            } else {
+                Err(format!("{} cannot enroll in {:?}: missing prerequisites {:?}",
+                    task.student_id, course, missing))
+            }
+        }
+    }
 }
 
+//Helper function to build a task with less boilerplate
+fn make_task(
+    id: &str,
+    action: EnrollmentAction,
+    student: &str,
+    course: Course,
+    prereqs: Vec<Course>,
+) -> EnrollmentTask {
+    EnrollmentTask {
+        id: id.to_string(),
+        action,
+        student_id: student.to_string(),
+        course_id: course,
+        prereqs_taken: prereqs,
+    }
+}
+
+//Builts sample tasks covering every action, several students/courses, a
+//student with all prereqs, a student missing prereqs, and a full course
+//scenario (Rush of registration for the 30 seat EECS303 followed by
+//CanEnroll that must fail)
 fn create_sample_tasks() -> Vec<EnrollmentTask> {
-    Vec::new() // TODO: Placeholder implementation, replace with actual logic to create sample tasks
-}
+    let mut tasks = vec![
+        //Alice has everything needed for EECS201 -> succeeds
+        make_task("T1", EnrollmentAction::Register, "Alice", Course::EECS201,
+            vec![Course::EECS101, Course::EECS102]),
+    
+        //Bob only took EECS101, so EECS201 prereqs fail
+        make_task("T2", EnrollmentAction::PrerequisiteCheck, "Bob", 
+            Course::EECS201, vec![Course::EECS101]),
 
+        //Status report
+        make_task("T3", EnrollmentAction::EnrollmentStatus, "Carol",
+            Course::EECS201, vec![]),
+
+        //Dan has all prereqs for EECS301 -> succeeds
+        make_task("T4", EnrollmentAction::CanEnroll, "Dan", Course::EECS301,
+            vec![Course::EECS201]),
+
+        //Drop from a course
+        make_task("T5", EnrollmentAction::Drop, "Erin", Course::EECS102,
+            vec![Course::EECS101]),
+    ];
+
+    //Full course scenario: 35 students race for 30 seats in EECS303
+    //With boradcast, every worker processes each one of these, so it
+    //fills up faster
+    for i in 0..35 {
+        tasks.push(make_task(&format!("R{}", i + 1), EnrollmentAction::Register,
+            &format!("student{}", i + 1), Course::EECS303, vec![Course::EECS201]));
+    }
+
+    //EECS303 is now full, so this must fail even though prereqs are met
+    tasks.push(make_task("T6", EnrollmentAction::CanEnroll, "Zoe",
+            Course::EECS303, vec![Course::EECS201]));
+    tasks
+}
 
 // ================ PART 2: BROADCAST PATTERN =========================
 struct EnrollmentProcessor{
@@ -104,7 +245,6 @@ impl EnrollmentProcessor {
         .map_err(|e| format!("Failed to submit task: {}", e))
     }
 }
-
 
 // ================ PART 2: WORK-QUEUE PATTERN =========================
     // TODO: Implement the same EnrollmentProcessor struct and methods using a work-queue pattern with crossbeam channels.
