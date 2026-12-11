@@ -1,0 +1,33 @@
+{"synthetic": false,
+ "schemaVersion": "2025-09-10",
+ "outputs":
+ {"o": ["e310464683820ec9.olean"],
+  "m": false,
+  "i": "a87219e448bf2bb0.ilean",
+  "c": "6627cdb4ef07572f.c"},
+ "log":
+ [{"message":
+   ".> LEAN_PATH=C:\\Users\\sprym\\OneDrive - University of Kansas\\School Documents & Homework\\Programmin Paradigms\\Homework\\Project3\\.lake\\build\\lib\\lean c:\\Users\\sprym\\.elan\\toolchains\\leanprover--lean4---v4.35.0\\bin\\lean.exe C:\\Users\\sprym\\OneDrive - University of Kansas\\School Documents & Homework\\Programmin Paradigms\\Homework\\Project3\\Processor.lean -o C:\\Users\\sprym\\OneDrive - University of Kansas\\School Documents & Homework\\Programmin Paradigms\\Homework\\Project3\\.lake\\build\\lib\\lean\\Processor.olean -i C:\\Users\\sprym\\OneDrive - University of Kansas\\School Documents & Homework\\Programmin Paradigms\\Homework\\Project3\\.lake\\build\\lib\\lean\\Processor.ilean -c C:\\Users\\sprym\\OneDrive - University of Kansas\\School Documents & Homework\\Programmin Paradigms\\Homework\\Project3\\.lake\\build\\ir\\Processor.c --setup C:\\Users\\sprym\\OneDrive - University of Kansas\\School Documents & Homework\\Programmin Paradigms\\Homework\\Project3\\.lake\\build\\ir\\Processor.setup.json --json",
+   "level": "trace"}],
+ "inputs":
+ [["deps",
+   [["eecs468_enrollment_verification/Enrollment:extraDep",
+     [["@eecs468_enrollment_verification:extraDep", "00000000000006bb"]]],
+    ["imports",
+     [["Enrollment transitive imports (legacy)", "00000000000006bb"],
+      ["Enrollment:importAllArts", "e04d50e2e87b84f4"]]]]],
+  ["libs",
+   [["import dynlibs", "00000000000006bb"],
+    ["package external libraries", "00000000000006bb"],
+    ["module dynlibs", "00000000000006bb"],
+    ["module plugins", "00000000000006bb"]]],
+  ["Lean 4.35.0, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
+   "407ce514b71d5a10"],
+  ["C:\\Users\\sprym\\OneDrive - University of Kansas\\School Documents & Homework\\Programmin Paradigms\\Homework\\Project3\\Processor.lean",
+   "f4e13884e9c8104f"],
+  ["options", "00000000000006bb"],
+  ["isModule: false", "feefd2a0d3a1847e"],
+  ["Module.name: Processor", "7a5ea8674962e4d1"],
+  ["Package.id?: (some eecs468_enrollment_verification)", "b8d7c6457a0efd61"],
+  ["Module.leanArgs: #[]", "00000000000006bb"]],
+ "depHash": "520006569f8babd2"}

@@ -1,0 +1,9 @@
+{"plugins": [],
+ "package": "eecs468_enrollment_verification",
+ "options": {},
+ "name": "Processor",
+ "isModule": false,
+ "importArts":
+ {"Enrollment":
+  [["C:\\Users\\sprym\\OneDrive - University of Kansas\\School Documents & Homework\\Programmin Paradigms\\Homework\\Project3\\.lake\\build\\lib\\lean\\Enrollment.olean"]]},
+ "dynlibs": []}
